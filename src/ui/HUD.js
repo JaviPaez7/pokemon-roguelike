@@ -24,6 +24,8 @@ export class HUD {
     this.renderFloorInfo(ctx, gameState, canvasWidth);
     this.renderPartyStatus(ctx, gameState, canvasWidth, canvasHeight);
     this.renderControls(ctx, canvasWidth, canvasHeight);
+    this.renderMessageLog(ctx, gameState, canvasWidth, canvasHeight);
+    this.renderActiveMoves(ctx, gameState, canvasWidth, canvasHeight);
     
     if (this.showMinimap && gameState.tileMap) {
       this.renderMinimap(ctx, gameState, canvasWidth);
@@ -50,6 +52,7 @@ export class HUD {
     // Texto del piso
     ctx.font = '8px "Press Start 2P", monospace';
     ctx.fillStyle = COLORS.UI_TEXT;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     
     const zoneName = gameState.zoneName || 'Mazmorra';
@@ -94,8 +97,9 @@ export class HUD {
       }
 
       // Nombre y nivel
-      ctx.font = '6px "Press Start 2P", monospace';
+      ctx.font = '7px "Press Start 2P", monospace';
       ctx.fillStyle = poke.hp > 0 ? COLORS.UI_TEXT : '#666';
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(`${poke.name}`, x + 8, py);
       ctx.fillStyle = '#aaa';
@@ -128,7 +132,7 @@ export class HUD {
       ctx.strokeRect(barX, barY, barWidth, barHeight);
 
       // Texto HP
-      ctx.font = '6px "Press Start 2P", monospace';
+      ctx.font = '7px "Press Start 2P", monospace';
       ctx.fillStyle = '#888';
       ctx.fillText(`${poke.hp}/${poke.maxHp}`, barX + barWidth + 2 - 44, barY - 1);
     }
@@ -158,8 +162,9 @@ export class HUD {
     ctx.fillStyle = 'rgba(10, 10, 26, 0.7)';
     ctx.fillRect(x, y, bgWidth, bgHeight);
 
-    ctx.font = '6px "Press Start 2P", monospace';
+    ctx.font = '7px "Press Start 2P", monospace';
     ctx.fillStyle = 'rgba(160, 160, 200, 0.6)';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
 
     for (let i = 0; i < controls.length; i++) {
@@ -241,5 +246,136 @@ export class HUD {
    */
   toggleMinimap() {
     this.showMinimap = !this.showMinimap;
+  }
+
+  /**
+   * Historial de mensajes de combate (parte inferior izquierda)
+   */
+  renderMessageLog(ctx, gameState, canvasWidth, canvasHeight) {
+    const messages = gameState.getMessageLog ? gameState.getMessageLog() : (gameState._messageLog || []);
+    if (messages.length === 0) return;
+
+    // Tomar los últimos 4 mensajes
+    const recent = messages.slice(-4);
+    const padding = 8;
+    const lineHeight = 11;
+    const bgHeight = recent.length * lineHeight + 8;
+    const bgWidth = 310; // Ocupa el ancho a la izquierda de los controles
+    const x = padding;
+    const y = canvasHeight - bgHeight - padding;
+
+    ctx.save();
+
+    // Fondo semitransparente oscuro
+    ctx.fillStyle = 'rgba(10, 10, 26, 0.85)';
+    ctx.fillRect(x, y, bgWidth, bgHeight);
+    ctx.strokeStyle = COLORS.UI_BORDER;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, bgWidth, bgHeight);
+
+    ctx.font = '7px "Press Start 2P", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+
+    for (let i = 0; i < recent.length; i++) {
+      const msg = recent[i];
+      const msgY = y + 4 + i * lineHeight;
+      
+      // Determinar color de texto según contenido
+      let color = COLORS.UI_TEXT;
+      if (msg.includes('¡Es super eficaz!')) {
+        color = COLORS.SUPER_EFFECTIVE;
+      } else if (msg.includes('No es muy eficaz...')) {
+        color = COLORS.NOT_EFFECTIVE;
+      } else if (msg.includes('crítico')) {
+        color = COLORS.CRITICAL;
+      } else if (msg.includes('se debilitó')) {
+        color = COLORS.HP_RED;
+      } else if (msg.includes('Ataque listo')) {
+        color = '#60a5fa'; // Azul claro
+      } else if (msg.includes('subió de nivel') || msg.includes('aprendió')) {
+        color = COLORS.HP_GREEN;
+      }
+      
+      ctx.fillStyle = color;
+      ctx.fillText(msg, x + 6, msgY);
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Lista de movimientos del Pokémon activo (encima del log de mensajes)
+   */
+  renderActiveMoves(ctx, gameState, canvasWidth, canvasHeight) {
+    if (!gameState.party || gameState.party.length === 0) return;
+    
+    // Obtener el líder (Pokémon activo)
+    const leader = gameState.party.find(p => p.isLeader) || gameState.party[0];
+    if (!leader) return;
+
+    // Obtener el componente de información del pokemon
+    const leaderEntityId = gameState._playerId;
+    if (!leaderEntityId) return;
+
+    const info = gameState.entityManager.getComponent(leaderEntityId, 'pokemonInfo');
+    if (!info || !info.currentMoves || info.currentMoves.length === 0) return;
+
+    const padding = 8;
+    const moveHeight = 11;
+    const panelWidth = 140;
+    const panelHeight = info.currentMoves.length * moveHeight + 14;
+    
+    // Posicionar encima del log de mensajes
+    const messages = gameState.getMessageLog ? gameState.getMessageLog() : (gameState._messageLog || []);
+    const logHeight = messages.length > 0 ? (Math.min(messages.length, 4) * 11 + 8) : 0;
+    
+    const x = padding;
+    const y = canvasHeight - (logHeight > 0 ? logHeight + padding : 0) - panelHeight - padding;
+
+    ctx.save();
+
+    // Fondo
+    ctx.fillStyle = 'rgba(10, 10, 26, 0.85)';
+    ctx.fillRect(x, y, panelWidth, panelHeight);
+    ctx.strokeStyle = COLORS.UI_BORDER;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, panelWidth, panelHeight);
+
+    // Título
+    ctx.font = 'bold 7px "Press Start 2P", monospace';
+    ctx.fillStyle = '#ffcc44';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('ATAQUES (1-4)', x + 6, y + 6);
+
+    // Listar movimientos
+    ctx.font = '7px "Press Start 2P", monospace';
+    
+    info.currentMoves.forEach((slot, idx) => {
+      const moveData = gameState.movesData.find(m => m.id === slot.moveId);
+      if (!moveData) return;
+
+      const isSelected = idx === (gameState._selectedMoveIndex || 0);
+      const myY = y + 14 + idx * moveHeight;
+
+      // Dibujar cursor de selección
+      if (isSelected) {
+        ctx.fillStyle = COLORS.SUPER_EFFECTIVE;
+        ctx.fillText('▶', x + 6, myY);
+        ctx.fillStyle = '#ffffff';
+      } else {
+        ctx.fillStyle = 'rgba(224, 224, 224, 0.5)';
+      }
+
+      const moveName = moveData.name.substring(0, 10);
+      ctx.fillText(`${moveName}`, x + 14, myY);
+      
+      // Dibujar PP
+      ctx.fillStyle = slot.currentPP === 0 ? COLORS.HP_RED : (isSelected ? '#ffcc44' : 'rgba(224, 224, 224, 0.5)');
+      ctx.fillText(`${slot.currentPP}/${slot.maxPP}`, x + panelWidth - 32, myY);
+    });
+
+    ctx.restore();
   }
 }

@@ -71,16 +71,42 @@ html, body {
   background: radial-gradient(ellipse at center, #0f0f2a 0%, #050510 100%);
 }
 
+#game-wrapper {
+  position: relative;
+  width: 95vw;
+  max-width: 1008px;
+  aspect-ratio: 21 / 15;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  container-type: inline-size;
+  box-shadow: 
+    0 0 0 6px #12121c,
+    0 0 0 10px #1e1e2f,
+    0 0 20px rgba(0, 0, 0, 0.9),
+    0 0 50px rgba(74, 74, 138, 0.3);
+  border: 3px solid var(--border-glow);
+  border-radius: 10px;
+  background-color: var(--bg-dark);
+  overflow: hidden;
+
+  /* Variables de tipografía escalable heredadas por menús */
+  --font-size-xs: clamp(10px, 1.2cqw, 12px);
+  --font-size-sm: clamp(11px, 1.6cqw, 16px);
+  --font-size-md: clamp(12px, 2.0cqw, 20px);
+  --font-size-lg: clamp(16px, 2.8cqw, 28px);
+  --font-size-xl: clamp(20px, 4.0cqw, 40px);
+  --font-size-xxl: clamp(24px, 5.6cqw, 56px);
+}
+
 #game-canvas {
+  width: 100%;
+  height: 100%;
   display: block;
   image-rendering: pixelated;
   image-rendering: -moz-crisp-edges;
   image-rendering: crisp-edges;
   border: 2px solid var(--border-color);
-  box-shadow: 
-    0 0 20px rgba(74, 74, 138, 0.3),
-    0 0 60px rgba(74, 74, 138, 0.1),
-    inset 0 0 30px rgba(0, 0, 0, 0.5);
   border-radius: 4px;
 }
 
@@ -89,11 +115,10 @@ html, body {
    ============================================ */
 #ui-overlay {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 504px;
-  height: 360px;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
   z-index: 10;
 }
@@ -255,13 +280,17 @@ html, body {
    Panel genérico (para menús)
    ============================================ */
 .game-panel {
-  background: var(--bg-panel);
-  border: 2px solid var(--border-color);
-  border-radius: 4px;
+  background: rgba(18, 18, 30, 0.75);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 2px solid rgba(74, 74, 138, 0.6);
+  border-radius: 8px;
   padding: 16px;
   box-shadow: 
-    0 4px 20px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 8px 32px rgba(0, 0, 0, 0.6),
+    0 0 15px rgba(96, 165, 250, 0.15),
+    inset 0 1px 1px rgba(255, 255, 255, 0.05);
+  animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .game-panel-title {
@@ -284,8 +313,8 @@ html, body {
   padding: 8px 12px;
   cursor: pointer;
   border: 1px solid transparent;
-  border-radius: 2px;
-  transition: all 0.15s ease;
+  border-radius: 4px;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -293,9 +322,11 @@ html, body {
 
 .menu-option:hover,
 .menu-option.selected {
-  background: rgba(255, 204, 68, 0.1);
+  background: rgba(255, 204, 68, 0.15);
   border-color: var(--text-accent);
   color: var(--text-accent);
+  box-shadow: 0 0 10px rgba(255, 204, 68, 0.15);
+  transform: translateX(4px);
 }
 
 .menu-option .cursor {
@@ -417,3 +448,16 @@ html, body {
     width: 150px;
   }
 }
+
+#menu-container.dialog-mode {
+  top: 0;
+  left: 0;
+  transform: none;
+  width: 100%;
+  height: 100%;
+  min-width: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: visible;
+}
+

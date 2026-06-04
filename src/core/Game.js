@@ -31,6 +31,7 @@ import { FOVSystem } from '../systems/FOVSystem.js';
 import { Camera } from '../render/Camera.js';
 import { Renderer } from '../render/Renderer.js';
 import { UIManager } from '../ui/UIManager.js';
+import { getEnemyAction } from '../entities/EnemyAI.js';
 
 // Importar lógica de subsistemas
 import { executeMove, processStatusEffects, selectBestMove } from '../combat/CombatSystem.js';
@@ -130,7 +131,7 @@ export class Game {
     this.camera = new Camera(VIEWPORT_WIDTH, VIEWPORT_HEIGHT, TILE_SIZE);
 
     /** @type {Renderer} Orquestador de renderizado en canvas */
-    this.renderer = new Renderer(canvas);
+    this.renderer = new Renderer(canvas, this.eventBus);
 
     /** @type {UIManager} Gestor de overlays HTML */
     this.uiManager = new UIManager(this);
@@ -449,72 +450,104 @@ export class Game {
    * Carga la partida guardada
    */
   loadSavedGame() {
-    const data = loadGame();
-    if (!data) return;
+    try {
+      const data = loadGame();
+      if (!data) return;
 
-    this.seed = data.seed;
-    this._currentFloor = data.currentFloor;
-    this.inventory = data.inventory;
-    this.stats = data.stats;
-    this.pokedexSeen = data.pokedexSeen;
+      this.seed = data.seed;
+      this._currentFloor = data.currentFloor || 1;
+      this.inventory = data.inventory || [];
+      this.stats = data.stats || {
+        pokemonDefeated: 0,
+        pokemonCaptured: 0,
+        floorsExplored: 1,
+        itemsUsed: 0,
+        totalDamageDealt: 0,
+        totalDamageTaken: 0,
+        turnsPlayed: 0
+      };
+      this.pokedexSeen = data.pokedexSeen || new Set();
 
-    this.entityManager.clear();
-    this.turnManager.reset();
+      this.entityManager.clear();
+      this.turnManager.reset();
 
-    // Recrear party a partir del save
-    this._playerId = null;
-    data.party.forEach((p, idx) => {
-      const id = this.entityManager.createEntity();
-      
-      this.entityManager.setComponent(id, 'position', {
-        x: 0, // Se reposiciona al cargar
-        y: 0,
-        facing: 'down'
-      });
+      // Recrear party a partir del save
+      this._playerId = null;
+      if (data.party && Array.isArray(data.party)) {
+        data.party.forEach((p, idx) => {
+          const id = this.entityManager.createEntity();
+          
+          this.entityManager.setComponent(id, 'position', {
+            x: 0, // Se reposiciona al cargar
+            y: 0,
+            facing: 'down'
+          });
 
-      this.entityManager.setComponent(id, 'pokemonInfo', {
-        speciesId: p.speciesId,
-        name: p.name,
-        level: p.level,
-        xp: p.xp,
-        currentMoves: p.currentMoves,
-        types: p.types
-      });
+          this.entityManager.setComponent(id, 'pokemonInfo', {
+            speciesId: p.speciesId,
+            name: p.name || 'Pokémon',
+            level: p.level || 5,
+            xp: p.xp || 0,
+            currentMoves: p.currentMoves || [],
+            types: p.types || ['normal']
+          });
 
-      this.entityManager.setComponent(id, 'fighter', {
-        hp: p.hp,
-        maxHp: p.maxHp,
-        attack: p.attack,
-        defense: p.defense,
-        spAtk: p.spAtk,
-        spDef: p.spDef,
-        speed: p.speed,
-        statusEffects: p.statusEffects || []
-      });
+          this.entityManager.setComponent(id, 'fighter', {
+            hp: p.hp || 20,
+            maxHp: p.maxHp || 20,
+            attack: p.attack || 10,
+            defense: p.defense || 10,
+            spAtk: p.spAtk || 10,
+            spDef: p.spDef || 10,
+            speed: p.speed || 10,
+            statusEffects: p.statusEffects || []
+          });
 
-      // Sprite URL
-      const pokeRef = this.pokemonData.find(poke => poke.id === p.speciesId || poke.name.toLowerCase() === p.speciesId);
-      this.entityManager.setComponent(id, 'sprite', {
-        url: pokeRef ? pokeRef.sprite : `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${p.speciesId}.png`,
-        image: null,
-        loaded: false
-      });
+          // Sprite URL
+          let spriteUrl = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${p.speciesId}.png`;
+          if (this.pokemonData) {
+            const pokeRef = this.pokemonData.find(poke => poke.id === p.speciesId || (poke.name && poke.name.toLowerCase() === String(p.speciesId).toLowerCase()));
+            if (pokeRef) {
+              spriteUrl = pokeRef.sprite;
+            }
+          }
 
-      this.entityManager.setComponent(id, 'partyMember', {
-        slot: idx,
-        isLeader: p.isLeader
-      });
+          this.entityManager.setComponent(id, 'sprite', {
+            url: spriteUrl,
+            image: null,
+            loaded: false
+          });
 
-      if (p.isLeader) {
-        this._playerId = id;
+          this.entityManager.setComponent(id, 'partyMember', {
+            slot: idx,
+            isLeader: p.isLeader || false
+          });
+
+          if (p.isLeader) {
+            this._playerId = id;
+          }
+
+          this.turnManager.addEntity(id, p.speed || 10, p.isLeader || false);
+        });
       }
 
-      this.turnManager.addEntity(id, p.speed, true);
-    });
+      // Cargar mapa
+      this._currentFloor--; // Para que al hacer changeFloor suba al piso correcto
+      this.changeFloor('down');
 
-    // Cargar mapa
-    this._currentFloor--; // Para que al hacer changeFloor suba al piso correcto
-    this.changeFloor('down');
+      // Cambiar de estado a exploración para ocultar menús y habilitar el control del juego
+      this.changeState(GAME_STATES.EXPLORING);
+    } catch (e) {
+      console.error('[Game] Error loading saved game:', e);
+      // Borrar el save dañado para evitar bucle de errores
+      deleteSave();
+      this.eventBus.emit('show_dialog', {
+        text: 'La partida guardada estaba dañada y ha sido eliminada. Iniciando nueva partida.',
+        callback: () => {
+          this.changeState(GAME_STATES.STARTER_SELECT);
+        }
+      });
+    }
   }
 
   /**
@@ -789,7 +822,7 @@ export class Game {
           if (entityId === this._playerId) {
             // Si es Mewtwo el jefe final y está vivo, bloquear salida
             const MewtwoFighter = this.entityManager.getEntitiesWithComponents('aiControlled').find(id => {
-              const info = this.game.entityManager.getComponent(id, 'pokemonInfo');
+              const info = this.entityManager.getComponent(id, 'pokemonInfo');
               return info && info.name.includes('Mewtwo');
             });
             if (MewtwoFighter) {
@@ -869,6 +902,19 @@ export class Game {
         itemEntity: item
       });
       return { success: true, type: 'picked_up' };
+    }
+
+    // Si no hay escaleras ni objeto, intentar atacar al Pokémon que esté enfrente (Z: Atacar)
+    let targetX = pos.x;
+    let targetY = pos.y;
+    if (pos.facing === 'up') targetY--;
+    else if (pos.facing === 'down') targetY++;
+    else if (pos.facing === 'left') targetX--;
+    else if (pos.facing === 'right') targetX++;
+
+    const targetEntity = this.entityManager.getEntityAt(targetX, targetY);
+    if (targetEntity !== null && this.entityManager.hasComponent(targetEntity, 'pokemonInfo')) {
+      return this._handleCombat(entityId, targetEntity);
     }
 
     return { success: false, type: 'nothing_here' };
@@ -1045,29 +1091,65 @@ export class Game {
 
       // Mostrar diálogos secuenciales del lanzamiento
       this.eventBus.emit('show_dialog', {
-        text: captureResult.messages.join('\\n\\n'),
+        text: `¡Lanzaste una ${itemData.name}!`,
         callback: () => {
-          if (captureResult.success) {
-            this.stats.pokemonCaptured++;
-            
-            // Añadir al equipo
-            const party = this.entityManager.getEntitiesWithComponents('partyMember');
-            if (party.length < 4) {
-              this.entityManager.setComponent(targetPokemonId, 'partyMember', {
-                slot: party.length,
-                isLeader: false
-              });
-              // Quitar IA enemiga
-              this.entityManager.removeComponent(targetPokemonId, 'aiControlled');
-              // Quitar del turn manager como enemigo
-              this.turnManager.removeEntity(targetPokemonId);
+          let currentShake = 0;
+          const totalShakes = captureResult.shakes;
+          
+          const doNextShake = () => {
+            if (currentShake < totalShakes) {
+              currentShake++;
+              // Sonido de shake
+              this.eventBus.emit('capture_shake');
               
-              this.eventBus.emit('message', `¡${targetInfo.name} se ha unido a tu equipo!`);
+              this.eventBus.emit('show_dialog', {
+                text: `* Balanceo... ${currentShake} *`,
+                callback: doNextShake
+              });
             } else {
-              this.eventBus.emit('message', `¡El equipo está lleno! ${targetInfo.name} fue liberado.`);
-              this.entityManager.destroyEntity(targetPokemonId);
+              // Fin de secuencia: éxito o fallo
+              if (captureResult.success) {
+                this.eventBus.emit('capture_success');
+                this.eventBus.emit('show_dialog', {
+                  text: `¡Gotcha! ¡${targetInfo.name} fue capturado!`,
+                  callback: () => {
+                    this.stats.pokemonCaptured++;
+                    
+                    // Añadir al equipo
+                    const party = this.entityManager.getEntitiesWithComponents('partyMember');
+                    if (party.length < 4) {
+                      this.entityManager.setComponent(targetPokemonId, 'partyMember', {
+                        slot: party.length,
+                        isLeader: false
+                      });
+                      // Quitar IA enemiga
+                      this.entityManager.removeComponent(targetPokemonId, 'aiControlled');
+                      // Quitar del turn manager como enemigo
+                      this.turnManager.removeEntity(targetPokemonId);
+                      
+                      this.eventBus.emit('message', `¡${targetInfo.name} se ha unido a tu equipo!`);
+                    } else {
+                      this.eventBus.emit('message', `¡El equipo está lleno! ${targetInfo.name} fue liberado.`);
+                      this.entityManager.destroyEntity(targetPokemonId);
+                    }
+                  }
+                });
+              } else {
+                this.eventBus.emit('capture_failed');
+                const failMessages = [
+                  '¡Oh no! ¡El Pokémon se liberó!',
+                  '¡Casi lo tenías!',
+                  '¡El Pokémon escapó de la Ball!'
+                ];
+                const failText = failMessages[Math.min(totalShakes, failMessages.length - 1)];
+                this.eventBus.emit('show_dialog', {
+                  text: failText
+                });
+              }
             }
-          }
+          };
+          
+          doNextShake();
         }
       });
     } else {

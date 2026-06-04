@@ -27,6 +27,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     // Iniciar loop de renderizado asíncrono
     game.start();
     
+    // Almacenar en window para accesibilidad y soporte de renderizado asíncrono en SpriteManager
+    window.game = game;
+    
     console.log('[Main] Juego iniciado y corriendo.');
   } catch (error) {
     console.error('[Main] Falló la inicialización del juego:', error);

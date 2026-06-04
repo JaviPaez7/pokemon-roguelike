@@ -48,7 +48,7 @@ export class TurnManager {
   addEntity(entityId, speed, isPlayer = false) {
     this._entities.set(entityId, {
       speed: speed,
-      energy: 0
+      energy: isPlayer ? 100 : 0
     });
 
     if (isPlayer) {
@@ -147,27 +147,31 @@ export class TurnManager {
       }
     }
 
-    // ── 2. Turnos enemigos ──
-    // Procesar todos los enemigos que tengan suficiente energía
-    let nextActor = this.getNextActor();
+    // ── 2. Turnos enemigos y acumulación de energía ──
+    // Procesar turnos continuamente hasta que el jugador vuelva a tener energía >= 100
     let safetyCounter = 0;
-    const maxIterations = this._entities.size * 2; // Evitar bucles infinitos
+    const maxIterations = 2000; // Límite para evitar bucles infinitos
 
-    while (nextActor !== null && safetyCounter < maxIterations) {
-      safetyCounter++;
+    while (safetyCounter < maxIterations) {
+      // Si el jugador murió o fue eliminado del sistema de turnos, salir inmediatamente
+      if (this._playerId === null || !this._entities.has(this._playerId)) {
+        break;
+      }
 
-      // Saltar al jugador (ya procesó su turno)
-      if (nextActor === this._playerId) {
-        // Si el jugador tiene más de 100 de energía, consumirla
-        const pd = this._entities.get(this._playerId);
-        if (pd && pd.energy >= 100) {
-          pd.energy -= 100;
-        }
-        nextActor = this.getNextActor();
+      const nextActor = this.getNextActor();
+
+      // Si nadie puede actuar todavía, avanzar la energía un tick
+      if (nextActor === null) {
+        this._tickEnergy();
         continue;
       }
 
-      // Obtener y ejecutar la acción del enemigo
+      // Si el siguiente en actuar es el jugador, detenemos el turno y esperamos su input
+      if (nextActor === this._playerId) {
+        break;
+      }
+
+      // Si es un enemigo, procesar su acción
       const enemyAction = getEnemyAction(nextActor);
       if (enemyAction) {
         const enemyResult = executeAction(nextActor, enemyAction);
@@ -178,22 +182,19 @@ export class TurnManager {
         });
       }
 
-      // Consumir energía del enemigo
+      // Consumir energía del enemigo (100 puntos)
       const enemyData = this._entities.get(nextActor);
       if (enemyData) {
         enemyData.energy -= 100;
       }
 
-      nextActor = this.getNextActor();
+      safetyCounter++;
     }
 
-    // ── 3. Acumular energía para el siguiente ciclo ──
-    this._tickEnergy();
-
-    // ── 4. Incrementar contador de turnos ──
+    // ── 3. Incrementar contador de turnos ──
     this._turnCount++;
 
-    // ── 5. Emitir evento de fin de turno ──
+    // ── 4. Emitir evento de fin de turno ──
     this._eventBus.emit('turn_end', {
       turnCount: this._turnCount,
       playerResult: results.playerResult,
@@ -236,6 +237,14 @@ export class TurnManager {
   getEnergy(entityId) {
     const data = this._entities.get(entityId);
     return data ? data.energy : null;
+  }
+
+  /**
+   * Cambiar el ID de la entidad que representa al jugador (líder de equipo).
+   * @param {number} entityId - ID de la nueva entidad líder
+   */
+  setPlayerEntityId(entityId) {
+    this._playerId = entityId;
   }
 
   /**

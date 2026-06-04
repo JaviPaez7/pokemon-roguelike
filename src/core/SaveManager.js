@@ -18,7 +18,7 @@ export function saveGame(gameState) {
       version: SAVE_VERSION,
       timestamp: Date.now(),
       seed: gameState.seed,
-      currentFloor: gameState.currentFloor,
+      currentFloor: gameState.floor,
       party: gameState.party.map(p => ({
         speciesId: p.speciesId,
         name: p.name,

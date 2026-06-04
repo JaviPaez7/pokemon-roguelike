@@ -271,7 +271,7 @@ export class EntityManager {
     if (!learnset || learnset.length === 0) {
       // Movimiento por defecto si no hay learnset: Placaje / Tackle
       return [{
-        moveId: 'tackle',
+        moveId: 33, // Tackle ID is 33 in moves.json
         currentPP: 35,
         maxPP: 35
       }];
@@ -372,7 +372,7 @@ export class EntityManager {
 
     // Sprite (se carga asíncronamente después)
     this.setComponent(id, 'sprite', {
-      url: species?.spriteUrl ?? `assets/sprites/${speciesId}.png`,
+      url: species?.sprite || species?.spriteUrl || `assets/sprites/${speciesId}.png`,
       image: null,
       loaded: false
     });

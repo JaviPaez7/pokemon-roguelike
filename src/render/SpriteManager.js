@@ -43,6 +43,23 @@ export class SpriteManager {
   }
 
   /**
+   * Obtiene la URL definitiva (convierte GitHub raw a jsDelivr CDN para velocidad y fiabilidad).
+   * @param {string} url - URL original
+   * @returns {string} URL convertida
+   * @private
+   */
+  _getFinalUrl(url) {
+    if (!url) return '';
+    if (url.includes('raw.githubusercontent.com/PokeAPI/sprites/master')) {
+      return url.replace(
+        'raw.githubusercontent.com/PokeAPI/sprites/master',
+        'cdn.jsdelivr.net/gh/PokeAPI/sprites@master'
+      );
+    }
+    return url;
+  }
+
+  /**
    * Carga un sprite desde una URL de forma asíncrona.
    * Si el sprite ya está en caché, lo devuelve inmediatamente.
    * Si ya se está cargando, devuelve la misma promesa.
@@ -51,42 +68,49 @@ export class SpriteManager {
    * @returns {Promise<HTMLImageElement>} Promesa que resuelve con la imagen cargada
    */
   loadSprite(url) {
+    const finalUrl = this._getFinalUrl(url);
+    if (!finalUrl) return Promise.resolve(null);
+
     // Verificar si ya está en caché
-    if (this._cache.has(url)) {
-      return Promise.resolve(this._cache.get(url));
+    if (this._cache.has(finalUrl)) {
+      return Promise.resolve(this._cache.get(finalUrl));
     }
 
     // Verificar si ya se está cargando (evitar carga duplicada)
-    if (this._loading.has(url)) {
-      return this._loading.get(url);
+    if (this._loading.has(finalUrl)) {
+      return this._loading.get(finalUrl);
     }
 
     // Crear nueva promesa de carga
     const promesaCarga = new Promise((resolve, reject) => {
       const imagen = new Image();
-      imagen.crossOrigin = 'Anonymous';
       
       imagen.onload = () => {
         // Almacenar en caché y limpiar la promesa de carga
-        this._cache.set(url, imagen);
-        this._loading.delete(url);
+        this._cache.set(finalUrl, imagen);
+        this._loading.delete(finalUrl);
+        
+        // Disparar renderizado
+        if (window.game) {
+          window.game.needsRender = true;
+        }
         resolve(imagen);
       };
 
       imagen.onerror = (error) => {
         // Registrar el error pero no bloquear - se usará placeholder
-        console.warn(`[SpriteManager] Error cargando sprite: ${url}`, error);
-        this._loading.delete(url);
+        console.warn(`[SpriteManager] Error cargando sprite: ${finalUrl}`, error);
+        this._loading.delete(finalUrl);
         // Resolver con null en vez de rechazar para manejar graciosamente
         resolve(null);
       };
 
       // Iniciar la carga
-      imagen.src = url;
+      imagen.src = finalUrl;
     });
 
     // Guardar la promesa para evitar cargas duplicadas
-    this._loading.set(url, promesaCarga);
+    this._loading.set(finalUrl, promesaCarga);
     return promesaCarga;
   }
 
@@ -98,7 +122,8 @@ export class SpriteManager {
    * @returns {HTMLImageElement|null} La imagen cargada o null
    */
   getSprite(url) {
-    return this._cache.get(url) || null;
+    const finalUrl = this._getFinalUrl(url);
+    return this._cache.get(finalUrl) || null;
   }
 
   /**
@@ -130,6 +155,7 @@ export class SpriteManager {
    * @param {string} [nombre='?'] - Nombre para el placeholder (se usa la primera letra)
    */
   drawSprite(ctx, url, x, y, width, height, nombre = '?') {
+    const finalUrl = this._getFinalUrl(url);
     const sprite = this.getSprite(url);
 
     if (sprite) {
@@ -140,7 +166,7 @@ export class SpriteManager {
       this._drawPlaceholder(ctx, x, y, width, height, nombre);
 
       // Intentar cargar el sprite para la próxima vez que se dibuje
-      if (url && !this._loading.has(url)) {
+      if (finalUrl && !this._loading.has(finalUrl)) {
         this.loadSprite(url).then(() => {
           if (window.game) {
             window.game.needsRender = true;

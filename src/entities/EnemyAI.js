@@ -35,6 +35,9 @@ export function getEnemyAction(entityId, entityManager, tileMap, playerPos, play
   }
   // Si el jugador está en rango de detección, perseguir
   else if (distance <= detectRange) {
+    if (behavior !== 'chase' && entityManager._eventBus) {
+      entityManager._eventBus.emit('enemy_alerted', { entityId });
+    }
     behavior = 'chase';
     ai.alertedTo = playerEntityId;
   }

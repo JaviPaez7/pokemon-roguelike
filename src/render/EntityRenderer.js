@@ -54,13 +54,94 @@ export class EntityRenderer {
    * Crea el renderizador de entidades.
    * 
    * @param {SpriteManager} spriteManager - Gestor de sprites para cargar/dibujar imágenes
+   * @param {import('../core/EventBus.js').EventBus} [eventBus=null] - Bus de eventos para efectos visuales
    */
-  constructor(spriteManager) {
+  constructor(spriteManager, eventBus = null) {
     /** @type {SpriteManager} */
     this.spriteManager = spriteManager;
+    /** @type {import('../core/EventBus.js').EventBus} */
+    this.eventBus = eventBus;
 
     /** Timestamp para animaciones */
     this._tiempo = 0;
+    this._lastTime = 0;
+
+    /** Listas y mapas de efectos visuales activos */
+    this.floatingTexts = [];
+    this.damageFlashes = new Map();
+    this.alertAnimations = new Map();
+
+    /** Offscreen canvas reusable para parpadeos de daño en canvas */
+    this.offscreenCanvas = null;
+    this.offscreenCtx = null;
+
+    // Suscribirse a eventos si el bus está disponible
+    if (this.eventBus) {
+      this.eventBus.on('damage_dealt', (data) => this.handleDamageDealt(data));
+      this.eventBus.on('enemy_alerted', (data) => this.handleEnemyAlerted(data));
+    }
+  }
+
+  /**
+   * Inicializa el canvas offscreen reusable de forma perezosa
+   * @private
+   */
+  _initOffscreenCanvas() {
+    if (!this.offscreenCanvas) {
+      this.offscreenCanvas = document.createElement('canvas');
+      this.offscreenCtx = this.offscreenCanvas.getContext('2d');
+    }
+  }
+
+  /**
+   * Maneja el evento de daño infligido para iniciar textos flotantes y parpadeo
+   */
+  handleDamageDealt({ attackerId, defenderId, damage, effectiveness, isCritical }) {
+    if (window.game && window.game.entityManager) {
+      const pos = window.game.entityManager.getComponent(defenderId, 'position');
+      if (pos) {
+        const offsetX = (Math.random() - 0.5) * 0.2;
+        let text = `-${damage}`;
+        let color = '#e74c3c'; // Rojo por defecto
+
+        if (isCritical) {
+          text = `¡CRÍTICO! -${damage}`;
+          color = '#f39c12'; // Naranja
+        } else if (effectiveness > 1) {
+          text = `¡EFICAZ! -${damage}`;
+          color = '#f1c40f'; // Amarillo
+        } else if (effectiveness < 1 && effectiveness > 0) {
+          text = `¡POCO EFICAZ! -${damage}`;
+          color = '#95a5a6'; // Gris
+        } else if (effectiveness === 0) {
+          text = `¡SIN EFECTO!`;
+          color = '#7f8c8d';
+        }
+
+        this.floatingTexts.push({
+          x: pos.x + 0.5 + offsetX,
+          y: pos.y - 0.2,
+          text,
+          color,
+          isCritical,
+          life: 1000, // Duración de 1s
+          maxLife: 1000
+        });
+      }
+
+      // Activar parpadeo de daño para la entidad
+      this.damageFlashes.set(defenderId, 250); // 250ms de parpadeo
+    }
+  }
+
+  /**
+   * Maneja el evento de alerta de enemigo para reproducir animación de pop-up
+   */
+  handleEnemyAlerted({ entityId }) {
+    this.alertAnimations.set(entityId, {
+      life: 800, // 800ms
+      maxLife: 800
+    });
   }
 
   /**
@@ -73,7 +154,35 @@ export class EntityRenderer {
    * @param {import('../map/TileMap.js').TileMap} tileMap - Mapa de tiles para comprobar visibilidad
    */
   render(ctx, entityManager, camera, tileMap) {
-    this._tiempo = performance.now();
+    const now = performance.now();
+    const dt = this._lastTime ? now - this._lastTime : 0;
+    this._lastTime = now;
+    this._tiempo = now;
+
+    // Actualizar posiciones y tiempos de textos flotantes
+    this.floatingTexts = this.floatingTexts.filter(item => {
+      item.life -= dt;
+      item.y -= (dt / 1000) * 0.6; // Flotan hacia arriba (0.6 tiles por segundo)
+      return item.life > 0;
+    });
+
+    // Actualizar parpadeos de daño
+    for (const [entityId, life] of this.damageFlashes.entries()) {
+      const newLife = life - dt;
+      if (newLife <= 0) {
+        this.damageFlashes.delete(entityId);
+      } else {
+        this.damageFlashes.set(entityId, newLife);
+      }
+    }
+
+    // Actualizar alertas pop-up
+    for (const [entityId, anim] of this.alertAnimations.entries()) {
+      anim.life -= dt;
+      if (anim.life <= 0) {
+        this.alertAnimations.delete(entityId);
+      }
+    }
 
     // Verificar que el entityManager existe y tiene el método correcto
     if (!entityManager || typeof entityManager.getEntitiesWithComponents !== 'function') {
@@ -98,6 +207,9 @@ export class EntityRenderer {
         this._dibujarItem(ctx, entityId, entityManager, camera, pos);
       }
     }
+
+    // Dibuja los textos flotantes en pantalla
+    this._renderFloatingTexts(ctx, camera);
   }
 
   /**
@@ -133,21 +245,62 @@ export class EntityRenderer {
     // El sprite se dibuja ligeramente más pequeño y centrado para dar margen visual
     const margen = Math.floor(tileSize * 0.1);
     const spriteSize = tileSize - margen * 2;
+    const isFlashing = this.damageFlashes.has(entityId);
 
-    this.spriteManager.drawSprite(
-      ctx,
-      sprite ? sprite.url : '',
-      sx + margen,
-      sy + margen,
-      spriteSize,
-      spriteSize,
-      pokemonInfo ? pokemonInfo.name : '?'
-    );
+    const spriteUrl = sprite ? sprite.url : '';
+    const imgElement = spriteUrl ? this.spriteManager.getSprite(spriteUrl) : null;
+
+    if (isFlashing && imgElement) {
+      // Dibujar con destello rojo usando offscreen canvas
+      this._initOffscreenCanvas();
+      this.offscreenCanvas.width = spriteSize;
+      this.offscreenCanvas.height = spriteSize;
+      this.offscreenCtx.clearRect(0, 0, spriteSize, spriteSize);
+      
+      // Dibujar la imagen
+      this.offscreenCtx.drawImage(imgElement, 0, 0, spriteSize, spriteSize);
+      
+      // Colorear de rojo usando source-atop
+      this.offscreenCtx.globalCompositeOperation = 'source-atop';
+      this.offscreenCtx.fillStyle = 'rgba(255, 64, 64, 0.7)'; // Destello rojo translúcido
+      this.offscreenCtx.fillRect(0, 0, spriteSize, spriteSize);
+      this.offscreenCtx.globalCompositeOperation = 'source-over';
+      
+      // Dibujar offscreen canvas en el canvas principal
+      ctx.drawImage(this.offscreenCanvas, sx + margen, sy + margen);
+    } else if (isFlashing && !imgElement) {
+      // Parpadeo de visibilidad (flicker) si es placeholder
+      if (Math.floor(this._tiempo / 60) % 2 !== 0) {
+        this.spriteManager.drawSprite(
+          ctx,
+          spriteUrl,
+          sx + margen,
+          sy + margen,
+          spriteSize,
+          spriteSize,
+          pokemonInfo ? pokemonInfo.name : '?'
+        );
+      }
+    } else {
+      // Dibujo normal
+      this.spriteManager.drawSprite(
+        ctx,
+        spriteUrl,
+        sx + margen,
+        sy + margen,
+        spriteSize,
+        spriteSize,
+        pokemonInfo ? pokemonInfo.name : '?'
+      );
+    }
 
     // Dibujar barra de HP si el Pokémon tiene datos de vida
     if (fighter && fighter.hp !== undefined && fighter.maxHp !== undefined) {
       this._dibujarBarraHP(ctx, sx, sy, tileSize, fighter.hp, fighter.maxHp);
     }
+
+    // Dibujar alerta y efectos de estado
+    this._dibujarEfectosDeEstado(ctx, entityId, entityManager, sx, sy, tileSize, fighter);
   }
 
   /**
@@ -269,5 +422,128 @@ export class EntityRenderer {
     ctx.beginPath();
     ctx.arc(centroX, centroY, radio, 0, Math.PI * 2);
     ctx.stroke();
+  }
+
+  /**
+   * Dibuja los indicadores de alerta (!) y los efectos de estado (PAR, PSN, etc.)
+   * @private
+   */
+  _dibujarEfectosDeEstado(ctx, entityId, entityManager, sx, sy, tileSize, fighter) {
+    let offsetY = -8; // Altura base sobre la cabeza
+
+    // 1. Alerta pop-up '!' (si se acaba de alertar)
+    if (this.alertAnimations.has(entityId)) {
+      const anim = this.alertAnimations.get(entityId);
+      const progress = anim.life / anim.maxLife;
+      // Escalar tamaño para dar efecto pop
+      const sizeScale = progress > 0.8 ? (1.0 - progress) * 5 : 1.0;
+      
+      ctx.save();
+      ctx.fillStyle = '#ff3838'; // Rojo brillante
+      ctx.font = `bold ${Math.floor(7 * sizeScale)}px "Press Start 2P", monospace`;
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.strokeText('!', sx + tileSize / 2, sy + offsetY);
+      ctx.fillText('!', sx + tileSize / 2, sy + offsetY);
+      ctx.restore();
+      offsetY -= 8; // Desplazar hacia arriba para otros efectos si hay
+    } else {
+      // 2. Si no tiene animación de alerta activa, pero está persiguiendo (chase), dibujar un '!' flotante sutil
+      const ai = entityManager.getComponent(entityId, 'aiControlled');
+      if (ai && ai.behavior === 'chase') {
+        const pulse = Math.sin(this._tiempo * 0.01) * 1.5;
+        ctx.save();
+        ctx.fillStyle = '#ff3838';
+        ctx.font = 'bold 6px "Press Start 2P", monospace';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 1;
+        ctx.strokeText('!', sx + tileSize / 2, sy + offsetY + pulse);
+        ctx.fillText('!', sx + tileSize / 2, sy + offsetY + pulse);
+        ctx.restore();
+        offsetY -= 7;
+      }
+    }
+
+    // 3. Efectos de estado de Pokémon (Dormido, Envenenado, Quemado, etc.)
+    if (fighter && fighter.statusEffects && fighter.statusEffects.length > 0) {
+      ctx.save();
+      ctx.font = '5px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1;
+
+      for (const effect of fighter.statusEffects) {
+        let text = '';
+        let color = '#ffffff';
+        let animate = false;
+
+        switch (effect) {
+          case 'sleep':
+            text = 'zZz';
+            color = '#a5f3fc'; // Celeste brillante
+            animate = true;
+            break;
+          case 'poison':
+            text = 'PSN';
+            color = '#d946ef'; // Morado
+            break;
+          case 'burn':
+            text = 'BRN';
+            color = '#f97316'; // Naranja
+            break;
+          case 'paralyze':
+            text = 'PAR';
+            color = '#eab308'; // Amarillo
+            break;
+          case 'freeze':
+            text = 'FRZ';
+            color = '#38bdf8'; // Cyan claro
+            break;
+          case 'confuse':
+            text = '???';
+            color = '#fbbf24'; // Amarillo/Ambar
+            break;
+        }
+
+        if (text) {
+          const oscY = animate ? Math.sin(this._tiempo * 0.005) * 1.5 : 0;
+          ctx.fillStyle = color;
+          ctx.strokeText(text, sx + tileSize / 2, sy + offsetY + oscY);
+          ctx.fillText(text, sx + tileSize / 2, sy + offsetY + oscY);
+          offsetY -= 7; // Subir si hay múltiples estados
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Renderiza los textos de daño flotantes animados
+   * @private
+   */
+  _renderFloatingTexts(ctx, camera) {
+    ctx.save();
+    ctx.font = '6px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const text of this.floatingTexts) {
+      const screenPos = camera.worldToScreen(text.x, text.y);
+      const alpha = Math.max(0, Math.min(1, text.life / text.maxLife));
+      
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = text.color;
+      ctx.font = `bold ${text.isCritical ? 7 : 6}px "Press Start 2P", monospace`;
+      
+      // Borde para legibilidad
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.5;
+      ctx.strokeText(text.text, screenPos.x, screenPos.y);
+      ctx.fillText(text.text, screenPos.x, screenPos.y);
+    }
+    
+    ctx.restore();
   }
 }

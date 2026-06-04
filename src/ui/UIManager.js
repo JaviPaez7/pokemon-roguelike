@@ -6,6 +6,17 @@
 
 import { GAME_STATES } from '../constants.js';
 
+let sharedAudioCtx = null;
+function getAudioContext() {
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume();
+  }
+  return sharedAudioCtx;
+}
+
 export class UIManager {
   /**
    * @param {Object} game - Instancia del juego principal
@@ -131,6 +142,27 @@ export class UIManager {
     this.eventBus.on('show_dialog', (data) => {
       this.showDialog(data.text, data.callback);
     });
+
+    // Escuchar eventos de sonido del juego
+    this.eventBus.on('damage_dealt', () => {
+      this.playDamageSound();
+    });
+
+    this.eventBus.on('level_up', () => {
+      this.playLevelUpSound();
+    });
+
+    this.eventBus.on('capture_shake', () => {
+      this.playCaptureShakeSound();
+    });
+
+    this.eventBus.on('capture_success', () => {
+      this.playCaptureSuccessSound();
+    });
+
+    this.eventBus.on('capture_failed', () => {
+      this.playCancelSound();
+    });
   }
 
   /**
@@ -145,6 +177,7 @@ export class UIManager {
 
     this.overlay.classList.add('hidden');
     this.menuContainer.innerHTML = '';
+    this.menuContainer.classList.remove('dialog-mode');
 
     if (this.game.getState() === GAME_STATES.MENU) {
       this.game.changeState(GAME_STATES.EXPLORING);
@@ -159,6 +192,7 @@ export class UIManager {
   showMenu(type, htmlContent) {
     this.currentMenuType = type;
     this.overlay.classList.remove('hidden');
+    this.menuContainer.classList.remove('dialog-mode');
     this.menuContainer.innerHTML = htmlContent;
     this.updateSelectionVisuals();
   }
@@ -206,9 +240,9 @@ export class UIManager {
     }
     
     const html = `
-      <div class="game-panel" style="text-align: center; width: 340px;">
-        <h1 class="loading-title" style="margin-bottom: 20px; font-size: 24px;">POKÉROGUE</h1>
-        <p style="font-size: 8px; color: var(--text-secondary); margin-bottom: 30px; line-height: 1.5;">Roguelike de Pokémon</p>
+      <div class="game-panel" style="text-align: center; width: 68cqw;">
+        <h1 class="loading-title" style="margin-bottom: 20px; font-size: var(--font-size-xxl);">POKÉROGUE</h1>
+        <p style="font-size: var(--font-size-sm); color: var(--text-secondary); margin-bottom: 30px; line-height: 1.5;">Roguelike de Pokémon</p>
         
         <div id="options-list">
           <div class="menu-option selected" data-index="0">
@@ -261,7 +295,7 @@ export class UIManager {
     ];
 
     let html = `
-      <div class="game-panel" style="width: 500px; max-width: 95vw;">
+      <div class="game-panel" style="width: 98cqw; max-width: 95vw;">
         <h2 class="game-panel-title">ELIJE TU COMPAÑERO INICIAL</h2>
         
         <div style="display: flex; gap: 16px; justify-content: space-between; margin-bottom: 20px;">
@@ -271,17 +305,17 @@ export class UIManager {
       const spriteUrl = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${s.id}.png`;
       html += `
         <div class="menu-option" data-index="${idx}" style="flex: 1; flex-direction: column; padding: 12px; border: 2px solid var(--border-color); text-align: center; cursor: pointer; align-items: center; gap: 4px;">
-          <img src="${spriteUrl}" style="image-rendering: pixelated; width: 80px; height: 80px; margin-bottom: 4px;">
-          <div style="font-size: 10px; color: ${s.color}; font-weight: bold;">${s.name}</div>
-          <div style="font-size: 6px; color: #88a; margin-top: 4px;">PS:${s.hp}  Atk:${s.attack}</div>
-          <div style="font-size: 6px; color: #88a;">Def:${s.defense} Vel:${s.speed}</div>
+          <img src="${spriteUrl}" style="image-rendering: pixelated; width: 16cqw; height: 16cqw; margin-bottom: 4px;">
+          <div style="font-size: var(--font-size-md); color: ${s.color}; font-weight: bold;">${s.name}</div>
+          <div style="font-size: var(--font-size-xs); color: #88a; margin-top: 4px;">PS:${s.hp}  Atk:${s.attack}</div>
+          <div style="font-size: var(--font-size-xs); color: #88a;">Def:${s.defense} Vel:${s.speed}</div>
         </div>
       `;
     });
 
     html += `
         </div>
-        <div class="game-panel" id="starter-desc-panel" style="background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); padding: 8px; font-size: 7px; line-height: 1.6; min-height: 50px; text-align: center;">
+        <div class="game-panel" id="starter-desc-panel" style="background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); padding: 8px; font-size: var(--font-size-xs); line-height: 1.6; min-height: 10cqw; text-align: center;">
           Cargando descripción...
         </div>
       </div>
@@ -317,7 +351,7 @@ export class UIManager {
    */
   openPauseMenu() {
     const html = `
-      <div class="game-panel" style="width: 260px;">
+      <div class="game-panel" style="width: 52cqw;">
         <h2 class="game-panel-title">PAUSA</h2>
         <div id="options-list">
           <div class="menu-option selected" data-index="0"><span class="cursor">▶</span> Continuar</div>
@@ -353,13 +387,13 @@ export class UIManager {
     const maxInv = 20;
 
     let html = `
-      <div class="game-panel" style="width: 380px;">
+      <div class="game-panel" style="width: 75cqw;">
         <h2 class="game-panel-title">MOCHILA (${inv.length}/${maxInv})</h2>
         <div id="options-list" style="max-height: 200px; overflow-y: auto; margin-bottom: 12px;">
     `;
 
     if (inv.length === 0) {
-      html += `<div style="text-align: center; color: var(--text-secondary); font-size: 8px; padding: 20px;">Tu mochila está vacía.</div>`;
+      html += `<div style="text-align: center; color: var(--text-secondary); font-size: var(--font-size-sm); padding: 20px;">Tu mochila está vacía.</div>`;
     } else {
       inv.forEach((slot, idx) => {
         const item = this.game.itemsData.find(i => i.id === slot.itemId);
@@ -378,7 +412,7 @@ export class UIManager {
 
     html += `
         </div>
-        <div id="item-desc-panel" style="background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); padding: 8px; font-size: 7px; min-height: 48px; line-height: 1.5; color: var(--text-secondary);">
+        <div id="item-desc-panel" style="background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); padding: 8px; font-size: var(--font-size-xs); min-height: 10cqw; line-height: 1.5; color: var(--text-secondary);">
           Elige un objeto para ver su descripción.
         </div>
       </div>
@@ -424,7 +458,7 @@ export class UIManager {
     const name = item ? item.name : this.selectedItem;
 
     const html = `
-      <div class="game-panel" style="width: 280px;">
+      <div class="game-panel" style="width: 56cqw;">
         <h2 class="game-panel-title">${name}</h2>
         <div id="options-list">
           <div class="menu-option selected" data-index="0"><span class="cursor">▶</span> Usar objeto</div>
@@ -481,7 +515,7 @@ export class UIManager {
     const item = this.game.itemsData.find(i => i.id === this.selectedItem);
 
     let html = `
-      <div class="game-panel" style="width: 320px;">
+      <div class="game-panel" style="width: 64cqw;">
         <h2 class="game-panel-title">¿USAR ${item.name.toUpperCase()} EN?</h2>
         <div id="options-list">
     `;
@@ -525,20 +559,20 @@ export class UIManager {
     const party = this.game.party;
 
     let html = `
-      <div class="game-panel" style="width: 340px;">
+      <div class="game-panel" style="width: 68cqw;">
         <h2 class="game-panel-title">EQUIPO POKÉMON</h2>
         <div id="options-list">
     `;
 
     party.forEach((poke, idx) => {
-      const leaderIndicator = poke.isLeader ? '<span style="color: var(--xp-blue); font-size: 6px; font-weight: bold;">[LÍDER]</span>' : '';
+      const leaderIndicator = poke.isLeader ? '<span style="color: var(--xp-blue); font-size: var(--font-size-xs); font-weight: bold;">[LÍDER]</span>' : '';
       html += `
         <div class="menu-option" data-index="${idx}" style="flex-direction: column; align-items: flex-start; gap: 2px;">
           <div style="display: flex; justify-content: space-between; width: 100%;">
             <span><span class="cursor">▶</span> ${poke.name}</span>
             <span>Nv.${poke.level} ${leaderIndicator}</span>
           </div>
-          <div style="font-size: 6px; color: var(--text-secondary); margin-left: 12px;">PS: ${poke.hp}/${poke.maxHp}</div>
+          <div style="font-size: var(--font-size-xs); color: var(--text-secondary); margin-left: 12px;">PS: ${poke.hp}/${poke.maxHp}</div>
         </div>
       `;
     });
@@ -572,7 +606,7 @@ export class UIManager {
     const fighter = this.game.entityManager.getComponent(this.selectedPokemon, 'fighter');
 
     const html = `
-      <div class="game-panel" style="width: 300px;">
+      <div class="game-panel" style="width: 60cqw;">
         <h2 class="game-panel-title" style="text-transform: uppercase;">${info.name}</h2>
         <div id="options-list">
           <div class="menu-option selected" data-index="0"><span class="cursor">▶</span> Establecer como Líder</div>
@@ -626,7 +660,7 @@ export class UIManager {
     const moves = info.currentMoves || [];
 
     let html = `
-      <div class="game-panel" style="width: 360px;">
+      <div class="game-panel" style="width: 72cqw;">
         <h2 class="game-panel-title">MOVIMIENTOS DE ${info.name.toUpperCase()}</h2>
         <div id="options-list">
     `;
@@ -642,7 +676,7 @@ export class UIManager {
             <span><span class="cursor">▶</span> ${moveName}</span>
             <span class="type-badge ${type}">${type}</span>
           </div>
-          <div style="font-size: 6px; color: var(--text-secondary); margin-left: 12px; display: flex; gap: 16px;">
+          <div style="font-size: var(--font-size-xs); color: var(--text-secondary); margin-left: 12px; display: flex; gap: 16px;">
             <span>PP: ${slot.currentPP}/${slot.maxPP}</span>
             <span>Pot: ${moveData?.power || '—'}</span>
             <span>Prec: ${moveData?.accuracy || '—'}</span>
@@ -673,11 +707,11 @@ export class UIManager {
   openGameOverScreen() {
     const floor = this.game.getCurrentFloor();
     const html = `
-      <div class="game-panel" style="text-align: center; width: 340px; border-color: var(--hp-red);">
-        <h1 class="loading-title" style="color: var(--hp-red); font-size: 24px; text-shadow: 2px 2px 0 #880000; margin-bottom: 20px;">FIN DE PARTIDA</h1>
-        <p style="font-size: 8px; line-height: 1.6; margin-bottom: 24px; color: var(--text-primary);">
+      <div class="game-panel" style="text-align: center; width: 68cqw; border-color: var(--hp-red);">
+        <h1 class="loading-title" style="color: var(--hp-red); font-size: var(--font-size-xxl); text-shadow: 2px 2px 0 #880000; margin-bottom: 20px;">FIN DE PARTIDA</h1>
+        <p style="font-size: var(--font-size-sm); line-height: 1.6; margin-bottom: 24px; color: var(--text-primary);">
           Tu equipo ha caído debilitado en el <br>
-          <span style="color: var(--text-accent); font-size: 12px;">PISO ${floor}</span>.
+          <span style="color: var(--text-accent); font-size: var(--font-size-lg);">PISO ${floor}</span>.
         </p>
         
         <div id="options-list">
@@ -706,9 +740,9 @@ export class UIManager {
    */
   openVictoryScreen() {
     const html = `
-      <div class="game-panel" style="text-align: center; width: 360px; border-color: var(--hp-green);">
-        <h1 class="loading-title" style="color: var(--hp-green); font-size: 20px; text-shadow: 2px 2px 0 #006600; margin-bottom: 20px; animation: victoryBlink 1s infinite alternate;">¡VICTORIA!</h1>
-        <p style="font-size: 8px; line-height: 1.8; margin-bottom: 24px;">
+      <div class="game-panel" style="text-align: center; width: 72cqw; border-color: var(--hp-green);">
+        <h1 class="loading-title" style="color: var(--hp-green); font-size: var(--font-size-xl); text-shadow: 2px 2px 0 #006600; margin-bottom: 20px; animation: victoryBlink 1s infinite alternate;">¡VICTORIA!</h1>
+        <p style="font-size: var(--font-size-sm); line-height: 1.8; margin-bottom: 24px;">
           ¡Has derrotado a Mewtwo en el Laboratorio Final y completado el PokéRogue!
         </p>
         
@@ -862,11 +896,12 @@ export class UIManager {
 
     this.game.inputHandler.setContext('dialog');
     this.overlay.classList.remove('hidden');
+    this.menuContainer.classList.add('dialog-mode');
 
     const html = `
-      <div class="game-panel" style="position: absolute; bottom: 8px; left: 8px; width: calc(100% - 16px); min-height: 80px; display: flex; flex-direction: column; justify-content: space-between; border-color: var(--border-glow); padding: 12px;">
-        <div id="dialog-text" style="font-size: 8px; line-height: 1.8; white-space: pre-wrap; color: var(--text-primary);"></div>
-        <div style="text-align: right; font-size: 6px; color: var(--text-accent); animation: loadingDots 1s infinite alternate;">PULSA Z PARA CONTINUAR...</div>
+      <div class="game-panel" style="position: absolute; bottom: 8px; left: 8px; width: calc(100% - 16px); min-height: 16cqw; display: flex; flex-direction: column; justify-content: space-between; border-color: var(--border-glow); padding: 12px;">
+        <div id="dialog-text" style="font-size: var(--font-size-sm); line-height: 1.8; white-space: pre-wrap; color: var(--text-primary);"></div>
+        <div style="text-align: right; font-size: var(--font-size-xs); color: var(--text-accent); animation: loadingDots 1s infinite alternate;">PULSA Z PARA CONTINUAR...</div>
       </div>
     `;
 
@@ -960,52 +995,169 @@ export class UIManager {
     }
   }
 
-  // ─── EFECTOS DE SONIDO SUTILES ───────────────────────────────────────────
+  // ─── EFECTOS DE SONIDO SUTILES SINTETIZADOS (CHIPTUNE) ───────────────────
 
   playMenuSound() {
     try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = getAudioContext();
+      const time = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
+      
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(600, time);
+      osc.frequency.exponentialRampToValueAtTime(300, time + 0.05);
+      
+      gain.gain.setValueAtTime(0.015, time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
+      
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.frequency.setValueAtTime(450, ctx.currentTime);
-      gain.gain.setValueAtTime(0.01, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.05);
+      
+      osc.start(time);
+      osc.stop(time + 0.05);
     } catch (e) {}
   }
 
   playConfirmSound() {
     try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = getAudioContext();
+      const time = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
+      
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(523.25, time); // C5
+      osc.frequency.setValueAtTime(659.25, time + 0.06); // E5
+      osc.frequency.setValueAtTime(783.99, time + 0.12); // G5
+      
+      gain.gain.setValueAtTime(0.02, time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.25);
+      
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.frequency.setValueAtTime(600, ctx.currentTime);
-      osc.frequency.setValueAtTime(800, ctx.currentTime + 0.04);
-      gain.gain.setValueAtTime(0.02, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
+      
+      osc.start(time);
+      osc.stop(time + 0.25);
     } catch (e) {}
   }
 
   playCancelSound() {
     try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = getAudioContext();
+      const time = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
+      
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(392.00, time); // G4
+      osc.frequency.exponentialRampToValueAtTime(196.00, time + 0.15); // G3
+      
+      gain.gain.setValueAtTime(0.025, time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
+      
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.frequency.setValueAtTime(300, ctx.currentTime);
-      osc.frequency.setValueAtTime(220, ctx.currentTime + 0.04);
-      gain.gain.setValueAtTime(0.02, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.1);
+      
+      osc.start(time);
+      osc.stop(time + 0.15);
+    } catch (e) {}
+  }
+
+  playDamageSound() {
+    try {
+      const ctx = getAudioContext();
+      const time = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(120, time);
+      osc.frequency.exponentialRampToValueAtTime(40, time + 0.18);
+      
+      gain.gain.setValueAtTime(0.04, time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.18);
+      
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(300, time);
+      
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      
+      osc.start(time);
+      osc.stop(time + 0.18);
+    } catch (e) {}
+  }
+
+  playLevelUpSound() {
+    try {
+      const ctx = getAudioContext();
+      const time = ctx.currentTime;
+      const notes = [261.63, 329.63, 392.00, 523.25, 659.25, 783.99, 1046.50]; // C4 to C6
+      
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, time + i * 0.07);
+        
+        gain.gain.setValueAtTime(0, time);
+        gain.gain.linearRampToValueAtTime(0.015, time + i * 0.07 + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, time + i * 0.07 + 0.15);
+        
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        
+        osc.start(time + i * 0.07);
+        osc.stop(time + i * 0.07 + 0.15);
+      });
+    } catch (e) {}
+  }
+
+  playCaptureShakeSound() {
+    try {
+      const ctx = getAudioContext();
+      const time = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(400, time);
+      osc.frequency.linearRampToValueAtTime(800, time + 0.25);
+      
+      gain.gain.setValueAtTime(0.01, time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.25);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      
+      osc.start(time);
+      osc.stop(time + 0.25);
+    } catch (e) {}
+  }
+
+  playCaptureSuccessSound() {
+    try {
+      const ctx = getAudioContext();
+      const time = ctx.currentTime;
+      const notes = [587.33, 659.25, 698.46, 783.99, 880.00, 987.77, 1046.50]; // D5 to C6
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, time + i * 0.06);
+        
+        gain.gain.setValueAtTime(0.015, time + i * 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.0001, time + i * 0.06 + 0.12);
+        
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        
+        osc.start(time + i * 0.06);
+        osc.stop(time + i * 0.06 + 0.12);
+      });
     } catch (e) {}
   }
 }
