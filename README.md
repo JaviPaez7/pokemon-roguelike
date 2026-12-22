@@ -2,7 +2,7 @@
 
 Un Pokémon Mundo Misterioso hecho por fans, con los 151 Pokémon de la primera generación, que se juega en el navegador. Formas un equipo de exploración con base en Pueblo Raíz y sales a mazmorras procedurales por turnos. Por el camino cumples misiones, reclutas Pokémon, subes de rango y sigues una historia original, «El Eco del Norte».
 
-**Juega en https://roguelike.javistudio.dev**
+**Estado:** proyecto en pausa desde diciembre de 2026, sin demo en línea. Se puede jugar en local.
 
 ## Cómo se juega
 
